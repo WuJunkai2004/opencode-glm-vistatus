@@ -206,8 +206,8 @@ function ProviderGate(props: {
 
     const sweep = (ids: string[]) => {
       for (const id of ids) {
-        void fetchProviderQuota(props.context.client, id).then(({ rec }) => {
-          if (rec) learnSource(rec.provider, rec.label);
+        void fetchProviderQuota(props.context.client, id).then(({ record }) => {
+          if (record) learnSource(record.provider, record.label);
         });
       }
     };
