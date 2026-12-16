@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.md)
 
-> OpenCode TUI plugin — real-time Z.AI / ZHIPU GLM Coding Plan quota usage in the sidebar.
+> OpenCode plugin — real-time Z.AI / ZHIPU GLM Coding Plan quota usage in the TUI sidebar and the desktop / web clients.
 
 ---
 
@@ -20,26 +20,37 @@ English | [简体中文](./README.md)
 - Bilingual: Chinese / English
 - Morandi-style theme adaptation
 - Progress bar color shifts with usage (green → orange → red)
+- Desktop / web client quota panel (experimental): a side panel + a session-header usage ring, with multi-source switching
 
 ## Installation
 
-### Option 1: OpenCode command palette (recommended, works on V1 & V2)
+### Option 1: the `opencode plugin` command (recommended, opencode 2.x)
 
-In OpenCode, press **`Ctrl + P`** to open the command palette, find **`plugin`** (Install Plugin), and enter:
-
-```
-opencode-glm-vistatus
+```bash
+opencode plugin add opencode-glm-vistatus
 ```
 
-Press Enter to complete the installation and configuration. The host writes the right config file for its own version (V2 → `cli.json`, V1 → `tui.jsonc`) and pulls the plugin from npm — no manual file editing needed.
+You can also press **`Ctrl + P`** in OpenCode, find **`plugin`** (Install Plugin), and enter the same package name. The host pulls the plugin from npm and writes the config automatically: this package carries TUI / server / GUI exports, so the host writes the server plugin list in `opencode.json` (or `opencode.jsonc`) — one entry loads all three parts (TUI sidebar, quota RPC, desktop / web panel), no manual file editing.
+
+Update / uninstall: `opencode plugin update` / `opencode plugin remove`.
 
 ### Option 2: manual configuration (fallback)
 
 Only needed when the host has no built-in install command.
 
-V2 (opencode 2.x) — add to `cli.json` in your config directory:
+V2 (opencode 2.x) — add to `opencode.json` / `opencode.jsonc` in your config directory (the server plugin list; loads TUI / server / GUI together):
 
 ```jsonc
+// opencode.json
+{
+  "plugins": [{ "package": "opencode-glm-vistatus" }],
+}
+```
+
+Sidebar only — use the TUI config `cli.json` instead (loads the TUI only; the server / GUI parts stay dormant):
+
+```jsonc
+// cli.json
 {
   "plugins": [{ "package": "opencode-glm-vistatus" }],
 }
@@ -61,16 +72,22 @@ V1 (opencode 1.x) — add to `tui.jsonc` in your config directory:
 
 ### Restart OpenCode
 
-Enter any session to see the GLM quota panel in the sidebar.
+Enter any session to see the GLM quota panel in the sidebar. In the desktop / web clients, the panel lives in the session sidebar and a usage ring sits in the session header.
 
 ## Uninstallation
 
 **1. Remove the plugin configuration**
 
-Delete `"opencode-glm-vistatus"` from the `plugins` array in `cli.json` (V2) and/or the `plugin` array in `tui.jsonc` (V1):
+Recommended:
+
+```bash
+opencode plugin remove opencode-glm-vistatus
+```
+
+Or delete the config manually — remove `"opencode-glm-vistatus"` from `opencode.json[c]` (V2 server plugin list, unloads all three parts), `cli.json` (V2, TUI only) and/or the `plugin` array in `tui.jsonc` (V1):
 
 ```jsonc
-// cli.json (V2)
+// opencode.json (V2 server list)
 {
   "plugins": [], // remove the { "package": "opencode-glm-vistatus" } entry
 }
@@ -84,21 +101,7 @@ Delete `"opencode-glm-vistatus"` from the `plugins` array in `cli.json` (V2) and
 }
 ```
 
-**2. Clear the OpenCode plugin cache**
-
-Due to [OpenCode known issue #6774](https://github.com/anomalyco/opencode/issues/6774), plugins are cached locally; after removing the config it is recommended to clear the cache as well:
-
-```powershell
-# Windows PowerShell
-Remove-Item -Recurse -Force "$env:USERPROFILE\.cache\opencode\packages\opencode-glm-vistatus"
-```
-
-```bash
-# macOS / Linux
-rm -rf ~/.cache/opencode/packages/opencode-glm-vistatus
-```
-
-**3. Restart OpenCode**
+**2. Restart OpenCode**
 
 ## Prerequisites
 
@@ -158,19 +161,21 @@ Progress bar color rules:
 ```bash
 npm install          # install dev deps only (runtime deps are host-provided; the published package has zero deps)
 npm run sync-version # generates src/_version.ts
-npm run build        # tsc output + esbuild bundle → dist/tui.js
+npm run build        # tsc output + esbuild (TUI / server) + vite (GUI)
 npm run typecheck    # tsc --noEmit
 ```
 
 Build artifacts:
 
 - `dist/tui.js` — dual-format TUI plugin bundle (`{ id, tui, setup }`); this IS the `./tui` export target: V1 hosts read the `tui` field, V2 hosts read the `setup` field
+- `dist/index.js` — server plugin bundle (`{ id, setup }`); the `./server` export target: serves the GLM quota as a `<providerID>.quota` RPC for any reader (see "For plugin authors" below)
+- `dist/gui-experimental.cjs` — experimental GUI plugin bundle (`{ stores, i18n, setup }`); the `./gui-experimental` export target: the desktop / web quota panel and the session-header usage ring
 
 ## Architecture
 
 | Aspect           | Implementation                                                     |
 | ---------------- | ------------------------------------------------------------------ |
-| Plugin type      | TUI plugin (sidebar_content slot)                                  |
+| Plugin type      | three parts: TUI sidebar + server (quota RPC) + GUI (desktop / web, experimental) |
 | Rendering        | SolidJS (@opentui/solid)                                           |
 | Data source      | Z.AI / ZHIPU Monitor API (3 endpoints per platform)                |
 | Credentials      | OpenCode V2 credential DB / auth.json / environment variables      |
@@ -182,7 +187,7 @@ Build artifacts:
 
 This panel is **multi-provider by design**: alongside its native GLM view, any other provider plugin — AtomCode, CodeArts, or your own — can render its quota **live in the same sidebar** by registering a single `<providerID>.quota` RPC. Zero coupling, zero config, zero changes on this side.
 
-This plugin is itself a quota source, too: add the package to the **server plugin list** (`plugins` in `opencode.json`) and it serves the GLM quota over the same protocol (`zai-coding-plan.quota` and every other GLM provider alias) for any reader to consume. The `cli.json` TUI entry is unaffected.
+This plugin is itself a quota source, too: `opencode plugin add` (or adding the package to the **server plugin list** — `plugins` in `opencode.json` — manually) serves the GLM quota over the same protocol (`zai-coding-plan.quota` and every other GLM provider alias) for any reader to consume. A `cli.json` TUI-only entry does not activate the server side.
 
 See **[docs/quota-rpc.md](./docs/quota-rpc.md)** for the contract, reader behavior, and a one-file recipe for exposing your own provider's quota.
 

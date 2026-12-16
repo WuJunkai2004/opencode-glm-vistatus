@@ -2,7 +2,7 @@
 
 [English](./README.en.md) | 简体中文
 
-> OpenCode TUI 插件 — 在侧边栏实时显示 Z.AI / ZHIPU GLM Coding Plan 额度使用情况。
+> OpenCode 插件 — 在 TUI 侧边栏与桌面 / Web 客户端实时显示 Z.AI / ZHIPU GLM Coding Plan 额度使用情况。
 
 ---
 
@@ -23,23 +23,33 @@
 
 ## 安装
 
-### 方式一：OpenCode 命令面板安装（推荐，V1 / V2 通用）
+### 方式一：`opencode plugin` 命令（推荐，opencode 2.x）
 
-在 OpenCode 中按 **`Ctrl + P`** 打开命令面板，找到 **`plugin`**（Install Plugin），输入：
-
-```
-opencode-glm-vistatus
+```bash
+opencode plugin add opencode-glm-vistatus
 ```
 
-回车即可完成安装与配置。宿主会自动写入对应版本的配置文件（V2 → `cli.json`，V1 → `tui.jsonc`）并从 npm 拉取插件，无需手动编辑任何文件。
+也可以在 OpenCode 中按 **`Ctrl + P`** 打开命令面板，找到 **`plugin`**（Install Plugin），输入同名包名，回车即可。宿主从 npm 拉取插件并自动写入配置：本插件同时带 TUI / server / GUI 三个导出，宿主会写入 `opencode.json`（或 `opencode.jsonc`）的 server 插件列表，一条配置同时加载三端——TUI 侧边栏、额度 RPC、桌面 / Web 面板，无需手动编辑任何文件。
+
+更新与卸载对应 `opencode plugin update` / `opencode plugin remove`。
 
 ### 方式二：手动配置（备用）
 
 仅当宿主没有内置安装命令时才需要。
 
-V2（opencode 2.x）在配置目录的 `cli.json` 中添加：
+V2（opencode 2.x）在配置目录的 `opencode.json` / `opencode.jsonc` 中添加（server 插件列表，同时加载 TUI / server / GUI 三端）：
 
 ```jsonc
+// opencode.json
+{
+  "plugins": [{ "package": "opencode-glm-vistatus" }],
+}
+```
+
+只想要侧边栏时，改写 TUI 配置 `cli.json`（仅加载 TUI，server / GUI 端保持休眠）：
+
+```jsonc
+// cli.json
 {
   "plugins": [{ "package": "opencode-glm-vistatus" }],
 }
@@ -61,16 +71,22 @@ V1（opencode 1.x）在配置目录的 `tui.jsonc` 中添加：
 
 ### 重启 OpenCode
 
-进入任意 session，侧边栏即可看到 GLM 额度面板。
+进入任意 session，侧边栏即可看到 GLM 额度面板。桌面 / Web 客户端里，额度面板出现在会话侧边栏，会话头部还有一个用量圆环。
 
 ## 卸载
 
 **1. 移除插件配置**
 
-从 `cli.json`（V2，`plugins` 数组）和/或 `tui.jsonc`（V1，`plugin` 数组）中删除 `"opencode-glm-vistatus"`：
+推荐直接用命令：
+
+```bash
+opencode plugin remove opencode-glm-vistatus
+```
+
+或手动删除配置：从 `opencode.json[c]`（V2 server 插件列表，三端一起卸载）、`cli.json`（V2 仅 TUI）和/或 `tui.jsonc`（V1，`plugin` 数组）中删除 `"opencode-glm-vistatus"`：
 
 ```jsonc
-// cli.json（V2）
+// opencode.json（V2 server 列表）
 {
   "plugins": [], // 删除 { "package": "opencode-glm-vistatus" } 这一项
 }
@@ -84,21 +100,7 @@ V1（opencode 1.x）在配置目录的 `tui.jsonc` 中添加：
 }
 ```
 
-**2. 清除 OpenCode 插件缓存**
-
-由于 [OpenCode 已知问题 #6774](https://github.com/anomalyco/opencode/issues/6774)，插件会被缓存到本地，删除配置后建议一并清缓存：
-
-```powershell
-# Windows PowerShell
-Remove-Item -Recurse -Force "$env:USERPROFILE\.cache\opencode\packages\opencode-glm-vistatus"
-```
-
-```bash
-# macOS / Linux
-rm -rf ~/.cache/opencode/packages/opencode-glm-vistatus
-```
-
-**3. 重启 OpenCode**
+**2. 重启 OpenCode**
 
 ## 前置条件
 
@@ -158,19 +160,21 @@ MCP                     0/1,000
 ```bash
 npm install          # 安装开发依赖（运行时依赖由 OpenCode 宿主提供，发布包零依赖）
 npm run sync-version # 生成 src/_version.ts
-npm run build        # tsc 产物 + esbuild 打包 → dist/tui.js
+npm run build        # tsc 产物 + esbuild（TUI / server）+ vite（GUI）
 npm run typecheck    # tsc --noEmit
 ```
 
 构建产物：
 
 - `dist/tui.js` — 双格式 TUI 插件包（`{ id, tui, setup }`)；即 `./tui` 导出目标：V1 宿主读 `tui` 字段，V2 宿主读 `setup` 字段
+- `dist/index.js` — server 插件包（`{ id, setup }`）；即 `./server` 导出目标：把 GLM 额度以 `<providerID>.quota` RPC 暴露给任何 reader（协议见下方「插件作者对接」）
+- `dist/gui-experimental.cjs` — 实验性 GUI 插件包（`{ stores, i18n, setup }`）；即 `./gui-experimental` 导出目标：桌面 / Web 客户端的额度面板与会话头部用量圆环
 
 ## 技术架构
 
 | 维度        | 实现                                             |
 | ----------- | ------------------------------------------------ |
-| 插件类型    | TUI 插件（sidebar_content 插槽）                 |
+| 插件类型    | 三端插件：TUI 侧边栏 + server（quota RPC）+ GUI（桌面 / Web，实验性） |
 | 渲染方式    | SolidJS (@opentui/solid)                         |
 | 数据来源    | Z.AI / ZHIPU Monitor API（每平台 3 端点）        |
 | 凭证来源    | OpenCode V2 凭证数据库 / auth.json / 环境变量    |
@@ -182,7 +186,7 @@ npm run typecheck    # tsc --noEmit
 
 本面板是**多 provider 设计**：除 GLM 原生视图外，任何其他 provider 插件（AtomCode、CodeArts，或你自己的 provider）只需注册一个 `<providerID>.quota` RPC，即可把自己的额度**实时送进同一块侧边栏**——零耦合、零配置、无需改动本插件。
 
-本插件自身也是一个 quota 来源：将包加入 **server 插件列表**（`opencode.json` 的 `plugins`），它会把 GLM 额度以同一协议暴露出去（`zai-coding-plan.quota` 等全部 GLM 供应商别名），供任何 reader 消费；`cli.json` 的 TUI 入口不受影响。
+本插件自身也是一个 quota 来源：`opencode plugin add`（或手动把包加入 **server 插件列表**——`opencode.json` 的 `plugins`）会把 GLM 额度以同一协议暴露出去（`zai-coding-plan.quota` 等全部 GLM 供应商别名），供任何 reader 消费；`cli.json` 的仅 TUI 入口不会激活 server 端。
 
 协议契约、行为细节与单文件接入示例见 **[docs/quota-rpc.md](./docs/quota-rpc.md)**。
 
