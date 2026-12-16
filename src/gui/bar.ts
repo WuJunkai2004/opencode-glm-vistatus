@@ -28,12 +28,14 @@ export type ParsedBar =
 
 export function parseBar(bar: string): ParsedBar {
   const pct = PCT_RE.exec(bar);
-  if (pct) return { form: "pct", percent: parseFloat(pct[1].replace(/,/g, "")) };
+  if (pct)
+    return { form: "pct", percent: parseFloat(pct[1].replace(/,/g, "")) };
   const ratio = RATIO_RE.exec(bar);
   if (ratio) {
     const used = toNumber(ratio[1], ratio[2]);
     const total = toNumber(ratio[3], ratio[4]);
-    if (total > 0) return { form: "ratio", percent: (used / total) * 100, used, total };
+    if (total > 0)
+      return { form: "ratio", percent: (used / total) * 100, used, total };
   }
   return { form: "unknown", percent: null };
 }

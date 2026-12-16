@@ -49,7 +49,9 @@ export function QuotaRing(props: {
 }): JSX.Element {
   const ctx = usePlugin<typeof definition>();
 
-  const palette = createMemo(() => (ctx.appearance.mode() === "dark" ? DARK : LIGHT));
+  const palette = createMemo(() =>
+    ctx.appearance.mode() === "dark" ? DARK : LIGHT,
+  );
 
   /** The window the ring shows. For GLM: the 5h window, switching to the
    * weekly one only when it is full. Other providers: the highest bar. */
@@ -82,7 +84,9 @@ export function QuotaRing(props: {
   });
   const tone = createMemo(() => quotaColor(fill(), palette()));
   /** The snapshot's own label (the writer owns it), e.g. "GLM". */
-  const sourceLabel = createMemo(() => props.reader.record()?.label ?? ctx.t("title"));
+  const sourceLabel = createMemo(
+    () => props.reader.record()?.label ?? ctx.t("title"),
+  );
   /** "weekly 100%" — writer-owned title plus the reader's percentage. */
   const detail = createMemo(() => {
     const w = picked();

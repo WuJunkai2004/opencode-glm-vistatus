@@ -178,7 +178,8 @@ export function createReader(
    * is reactive and follows session switches, so the reader persists at the
    * window level while the target follows the routed session. */
   const selected = () =>
-    ctx.screen.current()?.composer.model()?.providerID.trim().toLowerCase() || undefined;
+    ctx.screen.current()?.composer.model()?.providerID.trim().toLowerCase() ||
+    undefined;
   const target = createMemo(() => pinned() ?? selected());
 
   /** Merge a confirmed source into the learned map — one entry per display
@@ -232,7 +233,8 @@ export function createReader(
           );
         };
         // A target still in backoff waits out the remainder before its first probe.
-        const wait = (failed.get(id) ?? 0) + EXTERNAL_FAILURE_BACKOFF_MS - Date.now();
+        const wait =
+          (failed.get(id) ?? 0) + EXTERNAL_FAILURE_BACKOFF_MS - Date.now();
         if (wait > 0) timer = setTimeout(() => void probe(), wait);
         else void probe();
         onCleanup(() => {
@@ -257,9 +259,12 @@ export function createReader(
   // boot / Home): a live external record suppresses the fallback probe (the
   // TUI's direct-fetch discipline), and probing before the app mounts would
   // only fail into the 120s backoff.
-  const [glmProvider, setGlmProvider] = createSignal<string>(CANDIDATE_PROVIDER_IDS[0]);
+  const [glmProvider, setGlmProvider] = createSignal<string>(
+    CANDIDATE_PROVIDER_IDS[0],
+  );
   const isGlm = (id: string | undefined) =>
-    id !== undefined && (CANDIDATE_PROVIDER_IDS as readonly string[]).includes(id);
+    id !== undefined &&
+    (CANDIDATE_PROVIDER_IDS as readonly string[]).includes(id);
   const targetTrack = track(target);
   const glmTrack = track(
     createMemo(() =>
@@ -282,7 +287,8 @@ export function createReader(
     // A pin whose source is gone still lists, by its raw id, so the switcher
     // shows what is pinned instead of silently dropping it.
     const p = pinned();
-    if (p && !learned.some((c) => c.id === p)) learned.push({ id: p, label: p });
+    if (p && !learned.some((c) => c.id === p))
+      learned.push({ id: p, label: p });
     return learned;
   });
   const pinKnown = createMemo(() => {
@@ -298,7 +304,10 @@ export function createReader(
     try {
       const list = await ctx.client.provider.list();
       const ids = providerIds(list);
-      setGlmProvider(CANDIDATE_PROVIDER_IDS.find((c) => ids.includes(c)) ?? CANDIDATE_PROVIDER_IDS[0]);
+      setGlmProvider(
+        CANDIDATE_PROVIDER_IDS.find((c) => ids.includes(c)) ??
+          CANDIDATE_PROVIDER_IDS[0],
+      );
       const known = new Set(Object.keys(ctx.stores.sources.value));
       for (const id of ids) {
         if (known.has(id) || id.length > 48 || /\s/.test(id)) continue;
