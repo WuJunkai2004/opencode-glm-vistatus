@@ -9,7 +9,7 @@
  *   - label group  { title, value }          → `title:` ………… value (right-aligned)
  *   - bar group    { title, bar, resetTime? } → title ……………… nn% / xx/yy (compact)
  *                                               [████████████████████]  (full width)
- *                                               重置: 2h 30m (23:43)
+ *                                               重置：2 小时 30 分（23:43）
  *
  * `bar` is the wire string ("nn%" or "xx/yy"); the reader derives the fill,
  * the percentage and the color from it, and an unparseable string renders as
@@ -17,7 +17,9 @@
  * string. `resetTime` is raw epoch ms; the line is composed here against the
  * panel's own clock. The snapshot's `title`/`value` text is printed verbatim
  * (the writer owns its language); only this panel's own copy goes through
- * `ctx.t`, so it follows the app's language.
+ * `ctx.t`, so it follows the app's language. So does its wording: the reset
+ * line, the label colon and the updated line read Chinese while the app's
+ * interface language is Chinese (`useZh`), and English otherwise.
  */
 
 import {
@@ -31,12 +33,7 @@ import {
 } from "solid-js";
 import { usePlugin, type UiSelectOption } from "@opencode/plugin/gui";
 import { quotaColor, type ThemePalette } from "../ui/theme";
-import {
-  formatClockShort,
-  formatNumber,
-  formatResetClock,
-  formatResetCountdown,
-} from "../utils/format";
+import { formatClockShort, formatNumber } from "../utils/format";
 import {
   EXTERNAL_RECORD_POLL_MS,
   type ExternalQuotaGroup,
@@ -44,6 +41,7 @@ import {
   type QuotaLabel,
 } from "../utils/provider-quota";
 import { parseBar } from "./bar";
+import { formatClock, formatCountdown } from "./format";
 import type { definition } from "./definition";
 import { DARK, LIGHT } from "./palette";
 import { AUTO, type QuotaReader } from "./reader";
@@ -51,6 +49,14 @@ import { AUTO, type QuotaReader } from "./reader";
 // ---------------------------------------------------------------------------
 // Rows
 // ---------------------------------------------------------------------------
+
+/** True while the app's interface language is Chinese — the TUI's rule
+ * (`detectLangZH`): every `zh*` locale is Chinese. The panel's own wording
+ * and punctuation follow it, so they never disagree with the `ctx.t` copy. */
+function useZh(): Accessor<boolean> {
+  const ctx = usePlugin<typeof definition>();
+  return createMemo(() => ctx.locale.locale().toLowerCase().startsWith("zh"));
+}
 
 /** The reset line — `resetLineOf` (`src/ui/quota-block.tsx`) with the app's
  * wording: a countdown vs now plus the clock (weekday once the horizon
@@ -60,22 +66,28 @@ function resetLine(
   resetTime: number | undefined,
   now: Accessor<number>,
   label: string,
+  zh: boolean,
 ): string | null {
   if (resetTime === undefined) return null;
   now();
-  const countdown = formatResetCountdown(resetTime);
+  const countdown = formatCountdown(resetTime, zh);
   if (countdown === "—") return null;
-  const clock = formatResetClock(resetTime);
-  return `${label}: ${countdown}${clock ? ` (${clock})` : ""}`;
+  const clock = formatClock(resetTime, zh);
+  return zh
+    ? `${label}：${countdown}${clock ? `（${clock}）` : ""}`
+    : `${label}: ${countdown}${clock ? ` (${clock})` : ""}`;
 }
 
 /** Label row — `title:` ………… value, right-aligned (the wire carries the bare
- * name; the reader renders the trailing colon). */
+ * name; the reader renders the trailing colon — full-width in Chinese). */
 function LabelRow(props: { readonly group: QuotaLabel }): JSX.Element {
+  const zh = useZh();
   return (
     <div class="glm-quota-card">
       <div class="glm-quota-row">
-        <span class="glm-quota-key">{props.group.title + ":"}</span>
+        <span class="glm-quota-key">
+          {props.group.title + (zh() ? "：" : ":")}
+        </span>
         <span class="glm-quota-val">{props.group.value}</span>
       </div>
     </div>
@@ -90,6 +102,7 @@ function BarRow(props: {
   readonly palette: ThemePalette;
 }): JSX.Element {
   const ctx = usePlugin<typeof definition>();
+  const zh = useZh();
   // Solid component bodies run once — every derived value is a memo, so a
   // new snapshot (or a theme change) updates the row without a remount.
   const parsed = createMemo(() => parseBar(props.group.bar));
@@ -117,7 +130,7 @@ function BarRow(props: {
       : props.group.bar;
   });
   const reset = createMemo(() =>
-    resetLine(props.group.resetTime, props.now, ctx.t("resetsIn")),
+    resetLine(props.group.resetTime, props.now, ctx.t("resetsIn"), zh()),
   );
 
   return (
@@ -146,10 +159,7 @@ function BarRow(props: {
         />
       </div>
       <Show when={reset()}>
-        <span class="glm-quota-reset">
-          <ctx.ui.Icon name="outline-reset" size="small" />
-          {reset()}
-        </span>
+        <span class="glm-quota-reset">{reset()}</span>
       </Show>
     </div>
   );
@@ -182,6 +192,26 @@ function QuotaRow(props: {
 // Panel
 // ---------------------------------------------------------------------------
 
+/**
+ * The panel's name — its header text and its tab title (the TUI's
+ * `headerTitle`): "<label> 额度" for the source on display (the live
+ * snapshot's own wire label, else the pinned entry's), else the plugin's
+ * title. The tab reads it through its `title` getter, which the host tracks,
+ * so the tab follows a source switch without a new tab object.
+ */
+export function displayTitle(
+  reader: QuotaReader,
+  t: (key: string) => string,
+): string {
+  const rec = reader.record();
+  if (rec) return `${rec.label} ${t("quotaSuffix")}`;
+  const pin = reader.pinned();
+  const label = pin
+    ? (reader.sources().find((c) => c.id === pin)?.label ?? pin)
+    : undefined;
+  return label ? `${label} ${t("quotaSuffix")}` : t("title");
+}
+
 export function QuotaPanel(props: {
   /** The window's shared quota reader (created once in `setup`). */
   readonly reader: QuotaReader;
@@ -189,6 +219,7 @@ export function QuotaPanel(props: {
   const ctx = usePlugin<typeof definition>();
   const ui = ctx.ui;
   const reader = props.reader;
+  const zh = useZh();
 
   // The panel's clock: it re-derives the countdown lines between two probes.
   const [now, setNow] = createSignal(Date.now());
@@ -209,21 +240,17 @@ export function QuotaPanel(props: {
     } as JSX.CSSProperties;
   });
 
-  const sourceLabel = (id: string) =>
-    reader.sources().find((c) => c.id === id)?.label ?? id;
-
-  /** Header text — the TUI's `headerTitle`: "<label> 额度" for the source on
-   * display (the live snapshot's own wire label, else the pinned entry's). */
-  const title = createMemo(() => {
+  /** Header text — see `displayTitle`. */
+  const title = createMemo(() => displayTitle(reader, (key) => ctx.t(key)));
+  /** Header clock — the snapshot's fetch time, worded per language:
+   * "20:17 更新" in Chinese, "Updated 20:17" otherwise. */
+  const updated = createMemo(() => {
     const rec = reader.record();
-    if (rec) return `${rec.label} ${ctx.t("quotaSuffix")}`;
-    const pin = reader.pinned();
-    return pin ? `${sourceLabel(pin)} ${ctx.t("quotaSuffix")}` : ctx.t("title");
-  });
-  /** Header clock — the snapshot's fetch time. */
-  const clock = createMemo(() => {
-    const rec = reader.record();
-    return rec ? formatClockShort(new Date(rec.ts)) : "";
+    if (!rec) return "";
+    const time = formatClockShort(new Date(rec.ts));
+    return zh()
+      ? `${time} ${ctx.t("lastUpdate")}`
+      : `${ctx.t("lastUpdate")} ${time}`;
   });
 
   /** The source switcher lists once any source answered the quota RPC. */
@@ -247,17 +274,9 @@ export function QuotaPanel(props: {
   return (
     <div class="glm-quota" style={tones()}>
       <div class="glm-quota-header">
-        <div class="glm-quota-heading">
-          <span class="glm-quota-badge" aria-hidden="true">
-            <ui.Icon name="window-analytics" size="small" />
-          </span>
-          <span class="glm-quota-title">{title()}</span>
-        </div>
-        <Show when={clock()}>
-          <span class="glm-quota-updated">
-            <ui.Icon name="clock" size="small" />
-            {ctx.t("lastUpdate")} {clock()}
-          </span>
+        <span class="glm-quota-title">{title()}</span>
+        <Show when={updated()}>
+          <span class="glm-quota-updated">{updated()}</span>
         </Show>
       </div>
 

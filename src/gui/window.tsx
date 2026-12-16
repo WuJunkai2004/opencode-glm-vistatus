@@ -36,7 +36,7 @@ import {
   type Plugin,
 } from "@opencode/plugin/gui";
 import type { definition } from "./definition";
-import { QuotaPanel } from "./panel";
+import { displayTitle, QuotaPanel } from "./panel";
 import { createReader } from "./reader";
 import { QuotaRing } from "./ring";
 import { css } from "./style";
@@ -47,22 +47,23 @@ const ICON: IconName = "window-analytics";
 export const setup: Plugin.Setup<typeof definition> = (ctx) => {
   /** The tab's host key: `<plugin id>:main`. */
   const key = `${ctx.id}:${TAB}`;
-  // The tab object is stable for the plugin's lifetime; only its title is a
-  // getter, so it follows the app's language without a new object.
-  const tab: PanelTab = {
-    id: TAB,
-    get title() {
-      return ctx.t("title");
-    },
-    closable: "compact",
-    fallback: true,
-  };
   // The discovery sweep runs once per window, not once per panel mount.
   const sweep = { done: false };
   // One reader per window, owned by `setup` and shared by the header ring
   // and the panel: one poll loop, one place that follows the routed
   // session's selected provider. Its tracks stay idle until a screen mounts.
   const reader = createReader(ctx, { sweep });
+  // The tab object is stable for the plugin's lifetime; only its title is a
+  // getter, so it follows the app's language — and the source on display,
+  // like the panel's header — without a new object.
+  const tab: PanelTab = {
+    id: TAB,
+    get title() {
+      return displayTitle(reader, (k) => ctx.t(k));
+    },
+    closable: "compact",
+    fallback: true,
+  };
 
   ctx.add(Style, css);
 

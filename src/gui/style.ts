@@ -6,19 +6,25 @@
  * from the panel root (light/dark set, see `panel.tsx`), and the bar fill
  * uses the same green / orange / red tiers as the TUI (`quotaColor`).
  *
- * Layout: a compact header, an optional source switcher, then one card per
- * quota group. Surfaces are `color-mix` over `currentColor`, so they follow
- * the app's light/dark theme without a second palette. The fill's glow reads
- * `--gq-fill`, which the bar row sets inline to its already-computed tone.
+ * Layout: a compact header, an optional source switcher, then one row group
+ * per quota group. The rows are flat — no surfaces, no hover (nothing in
+ * them is clickable) — and a hairline separates every section from the next
+ * (the header included), so the panel adds no boxes inside the app's side
+ * region. Every row shares one inset (`2px`), so the header, the switcher
+ * and the groups align on both edges. The hairline and the bar track are
+ * `color-mix` over `currentColor`, so they follow the app's light/dark theme
+ * without a second palette. The fill's glow reads `--gq-fill`, which the bar
+ * row sets inline to its already-computed tone.
  *
  * Names are prefixed `glm-quota-` so nothing collides with the app's classes.
- * Sizes are in `em`, so the panel follows the font the side region gives it.
+ * Sizes are in `em`/`rem`, so the panel follows the font the side region
+ * gives it.
  */
 export const css = `
 .glm-quota {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  --gq-line: color-mix(in srgb, currentColor 12%, transparent);
   padding: 14px 16px 18px;
   font: inherit;
   color: inherit;
@@ -26,6 +32,13 @@ export const css = `
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, currentColor 16%, transparent) transparent;
+}
+/* Every section after the header — the switcher, the groups or the waiting
+   state — and every group after the first starts on a hairline. The sections
+   carry the room above and below the line themselves (the root has no gap). */
+.glm-quota > * + *,
+.glm-quota-card + .glm-quota-card {
+  border-top: 1px solid var(--gq-line);
 }
 .glm-quota::-webkit-scrollbar {
   width: 6px;
@@ -40,25 +53,7 @@ export const css = `
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
-  padding: 0 2px;
-}
-.glm-quota-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-.glm-quota-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  color: var(--gq-accent);
-  background: color-mix(in srgb, var(--gq-accent) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gq-accent) 22%, transparent);
+  padding: 0 2px 10px;
 }
 .glm-quota-title {
   font-weight: 600;
@@ -68,11 +63,8 @@ export const css = `
   white-space: nowrap;
 }
 .glm-quota-updated {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   flex-shrink: 0;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   opacity: 0.5;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -83,14 +75,12 @@ export const css = `
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
-  padding: 7px 10px;
-  border-radius: 9px;
-  background: color-mix(in srgb, currentColor 3%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 7%, transparent);
+  padding: 10px 2px;
 }
 .glm-quota-source-label {
+  color: var(--gq-info);
   font-size: 0.75rem;
-  opacity: 0.6;
+  opacity: 0.85;
   white-space: nowrap;
 }
 .glm-quota-select {
@@ -100,7 +90,6 @@ export const css = `
 .glm-quota-groups {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   min-width: 0;
 }
 .glm-quota-card {
@@ -108,15 +97,10 @@ export const css = `
   flex-direction: column;
   gap: 7px;
   min-width: 0;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, currentColor 4%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 8%, transparent);
-  transition: background 0.15s ease, box-shadow 0.15s ease;
+  padding: 10px 2px;
 }
-.glm-quota-card:hover {
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
+.glm-quota-card:last-child {
+  padding-bottom: 0;
 }
 .glm-quota-row {
   display: flex;
@@ -162,10 +146,7 @@ export const css = `
   box-shadow: 0 0 8px color-mix(in srgb, var(--gq-fill, currentColor) 45%, transparent);
 }
 .glm-quota-reset {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   opacity: 0.5;
   font-variant-numeric: tabular-nums;
 }
@@ -202,7 +183,6 @@ export const css = `
   opacity: 0.7;
 }
 @media (prefers-reduced-motion: reduce) {
-  .glm-quota-card,
   .glm-quota-fill,
   .glm-ring-fill {
     transition: none;
