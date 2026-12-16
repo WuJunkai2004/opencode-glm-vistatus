@@ -10,9 +10,10 @@
  *
  *   - target track   — probes the probe target (the pinned source, else the
  *                      selected provider's model) every 30s; a failed probe
- *                      backs that provider off for 120s; switching targets
- *                      probes at once and drops the previous target's
- *                      snapshot synchronously.
+ *                      backs that provider off for 120s — 10 min when the
+ *                      channel refused the call (no quota RPC under the
+ *                      id); switching targets probes at once and drops the
+ *                      previous target's snapshot synchronously.
  *   - GLM track      — the TUI's direct-fetch GLM view has no window
  *                      equivalent, so the native view is the server part's
  *                      own snapshot, read through the first configured GLM
@@ -35,7 +36,9 @@ import {
   fetchProviderQuota,
   EXTERNAL_FAILURE_BACKOFF_MS,
   EXTERNAL_RECORD_POLL_MS,
+  MISSING_RPC_BACKOFF_MS,
   type ExternalQuotaRecord,
+  type QuotaProbe,
   type QuotaRpcClient,
 } from "../utils/provider-quota";
 import type { definition } from "./definition";
@@ -89,20 +92,24 @@ const lastRecords = new Map<string, ExternalQuotaRecord>();
  */
 const PROBE_TIMEOUT_MS = 15_000;
 
+/** A probe that produced no data and proved nothing — a timeout or a
+ * transport error, NOT the channel's definitive "no quota RPC" answer. */
+const NOTHING: QuotaProbe = { record: null, missing: false };
+
 function probeWithTimeout(
   client: GuiContext["client"],
   id: string,
-): Promise<ExternalQuotaRecord | null> {
+): Promise<QuotaProbe> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), PROBE_TIMEOUT_MS);
+    const timer = setTimeout(() => resolve(NOTHING), PROBE_TIMEOUT_MS);
     fetchProviderQuota(quotaClient(client), id).then(
-      (rec) => {
+      (probe) => {
         clearTimeout(timer);
-        resolve(rec);
+        resolve(probe);
       },
       () => {
         clearTimeout(timer);
-        resolve(null);
+        resolve(NOTHING);
       },
     );
   });
@@ -216,20 +223,27 @@ export function createReader(
         setRecord(cached);
         setSettled(cached !== null);
         const probe = async () => {
-          const rec = await probeWithTimeout(ctx.client, id);
+          const { record, missing } = await probeWithTimeout(ctx.client, id);
           if (!alive) return; // the target switched mid-flight
           setSettled(true);
-          setRecord(rec);
-          if (rec) {
-            lastRecords.set(id, rec);
+          setRecord(record);
+          if (record) {
+            lastRecords.set(id, record);
             failed.delete(id);
-            learn(rec.provider, rec.label); // passive learning
+            learn(record.provider, record.label); // passive learning
           } else {
             failed.set(id, Date.now());
           }
+          // Three cadences: data → the normal poll; a refused call (no
+          // quota RPC under this id) → the slow missing cadence; any other
+          // failure → the regular backoff.
           timer = setTimeout(
             () => void probe(),
-            rec ? EXTERNAL_RECORD_POLL_MS : EXTERNAL_FAILURE_BACKOFF_MS,
+            record
+              ? EXTERNAL_RECORD_POLL_MS
+              : missing
+                ? MISSING_RPC_BACKOFF_MS
+                : EXTERNAL_FAILURE_BACKOFF_MS,
           );
         };
         // A target still in backoff waits out the remainder before its first probe.
@@ -311,11 +325,13 @@ export function createReader(
       const known = new Set(Object.keys(ctx.stores.sources.value));
       for (const id of ids) {
         if (known.has(id) || id.length > 48 || /\s/.test(id)) continue;
-        void fetchProviderQuota(quotaClient(ctx.client), id).then((rec) => {
-          if (!rec) return;
-          lastRecords.set(id, rec);
-          learn(rec.provider, rec.label);
-        });
+        void fetchProviderQuota(quotaClient(ctx.client), id).then(
+          ({ record }) => {
+            if (!record) return;
+            lastRecords.set(id, record);
+            learn(record.provider, record.label);
+          },
+        );
       }
     } catch {
       // no provider list → passive learning still fills the switcher

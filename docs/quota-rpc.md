@@ -62,10 +62,12 @@ restarts. A provider is only ever probed by convention — this plugin needs
 zero configuration and zero knowledge of what "atomcode" or "my-provider" is.
 
 **Polling & failure behavior.** The reader polls the active source every
-**30 s**; a failed probe backs off **120 s** per provider; switching targets
-probes immediately and synchronously drops the previous target's stale
-snapshot. Any malformed output (see limits below) resolves to "no data for
-this provider" — the panel degrades, never throws.
+**30 s**; a failed probe backs off **120 s** per provider; a probe the
+channel itself refuses (`rpc.unavailable` / `rpc.method_not_found` — no
+quota RPC registered under the id) is definitive and backs off **10 min**
+instead; switching targets probes immediately and synchronously drops the
+previous target's stale snapshot. Any malformed output (see limits below)
+resolves to "no data for this provider" — the panel degrades, never throws.
 
 **Validation limits** (enforced on the reader; violations → "no data"):
 

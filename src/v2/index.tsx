@@ -165,7 +165,8 @@ function ProviderGate(props: {
     const id = currentProvider()?.trim().toLowerCase();
     const prev = prevProvider;
     prevProvider = id;
-    if (!props.signals.manualSource() || !props.signals.providerFilter()) return;
+    if (!props.signals.manualSource() || !props.signals.providerFilter())
+      return;
     if (!id || prev === undefined || prev === id) return;
     try {
       void props.kv.set(`${KV}.pin`, null);
@@ -205,7 +206,7 @@ function ProviderGate(props: {
 
     const sweep = (ids: string[]) => {
       for (const id of ids) {
-        void fetchProviderQuota(props.context.client, id).then((rec) => {
+        void fetchProviderQuota(props.context.client, id).then(({ rec }) => {
           if (rec) learnSource(rec.provider, rec.label);
         });
       }

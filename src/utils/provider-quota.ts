@@ -19,10 +19,11 @@
  * so no sibling plugin id is ever hardcoded here: adding a provider =
  * it starts serving the RPC; this panel needs zero changes.
  *
- * Everything that can fail (host without the client/rpc surface, unknown
- * rpc id, provider not logged in, transport error, malformed output)
- * resolves to null — callers render that as "no data for this provider"
- * and fall back to the GLM view. Unlike a cached file, the data is live:
+ * Everything that can fail (host without the client/rpc surface, provider
+ * not logged in, transport error, malformed output) leaves the probe with
+ * a null record — callers render that as "no data for this provider" and
+ * fall back to the GLM view; only a call the channel itself refused sets
+ * `missing` (see QuotaProbe). Unlike a cached file, the data is live:
  * there is no staleness window.
  */
 
@@ -61,10 +62,19 @@ export interface ExternalQuotaRecord {
 /** Reader cadence — quota data changes slowly; 30s keeps countdowns fresh. */
 export const EXTERNAL_RECORD_POLL_MS = 30_000;
 
-/** After a failed probe (no such RPC, provider offline, …) back off before
- * retrying — avoids one failing HTTP call every tick for providers that
- * simply have no quota RPC. Successes probe on the normal cadence. */
+/** After a failed probe (provider offline, handler failed, …) back off
+ * before retrying — avoids one failing HTTP call every tick. Successes
+ * probe on the normal cadence; the definitive "no quota RPC" answer has
+ * its own, slower window below. */
 export const EXTERNAL_FAILURE_BACKOFF_MS = 120_000;
+
+/** Backoff for a probe the channel refused — `rpc.unavailable` /
+ * `rpc.method_not_found`: no quota RPC is registered under the id (a
+ * provider without a quota plugin, or a probe that raced a server
+ * restart). The answer is definitive, so retrying at the failure cadence
+ * only floods the host log; the slower window still recovers on its own
+ * when a quota plugin is installed later. */
+export const MISSING_RPC_BACKOFF_MS = 600_000;
 
 const MAX_LABEL = 48;
 const MAX_GROUPS = 8;
@@ -128,16 +138,33 @@ export interface QuotaRpcClient {
 }
 
 /**
- * Probe the selected provider's quota RPC. Returns null for anything
- * that is not a well-formed, non-empty snapshot.
+ * One probe's outcome. A null `record` is "no data this time"; `missing`
+ * additionally says the channel refused the call itself — `rpc.unavailable`
+ * / `rpc.method_not_found`, nothing registered under this id — which is
+ * definitive and worth the slower retry cadence.
+ */
+export interface QuotaProbe {
+  readonly record: ExternalQuotaRecord | null;
+  readonly missing: boolean;
+}
+
+/** A probe with no data that proved nothing — a timeout, a transport
+ * error, a handler failure or malformed output. NOT the definitive
+ * "no quota RPC under this id" answer. */
+const NO_DATA: QuotaProbe = { record: null, missing: false };
+
+/**
+ * Probe the selected provider's quota RPC. The record is null for anything
+ * that is not a well-formed, non-empty snapshot; `missing` marks a call
+ * the channel refused (no quota RPC registered under this id).
  */
 export async function fetchProviderQuota(
   client: QuotaRpcClient | undefined,
   providerID: string,
-): Promise<ExternalQuotaRecord | null> {
+): Promise<QuotaProbe> {
   const call = client?.rpc?.call;
   const id = providerID.trim().toLowerCase();
-  if (!call || !id) return null;
+  if (!call || !id) return NO_DATA;
 
   let output: unknown;
   try {
@@ -147,32 +174,44 @@ export async function fetchProviderQuota(
       input: {},
     });
     output = res?.output;
-  } catch {
-    // unknown rpc id / handler failure / transport error → no data
-    return null;
+  } catch (error) {
+    // The promise client assigns the response body onto the thrown error,
+    // so the dispatcher's error type rides on `.type`: unavailable /
+    // method_not_found mean nothing is registered under this id, the one
+    // definitive answer. Everything else (transport error, timeout, a
+    // handler that failed, an input the host rejected) is just this probe
+    // failing — no data, not "no RPC".
+    const type = (error as { type?: unknown } | null)?.type;
+    if (type === "rpc.unavailable" || type === "rpc.method_not_found") {
+      return { record: null, missing: true };
+    }
+    return NO_DATA;
   }
 
-  if (typeof output !== "object" || output === null) return null;
+  if (typeof output !== "object" || output === null) return NO_DATA;
   const rec = output as Record<string, unknown>;
   if (
     typeof rec.label !== "string" ||
     !rec.label.trim() ||
     rec.label.length > MAX_LABEL
   ) {
-    return null;
+    return NO_DATA;
   }
   if (
     !Array.isArray(rec.groups) ||
     rec.groups.length === 0 ||
     rec.groups.length > MAX_GROUPS
   ) {
-    return null;
+    return NO_DATA;
   }
   const groups: ExternalQuotaGroup[] = [];
   for (const g of rec.groups) {
     const valid = validGroup(g);
-    if (!valid) return null;
+    if (!valid) return NO_DATA;
     groups.push(valid);
   }
-  return { provider: id, label: rec.label, ts: Date.now(), groups };
+  return {
+    record: { provider: id, label: rec.label, ts: Date.now(), groups },
+    missing: false,
+  };
 }

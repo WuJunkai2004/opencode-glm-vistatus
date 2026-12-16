@@ -38,6 +38,7 @@ import {
   fetchProviderQuota,
   EXTERNAL_RECORD_POLL_MS,
   EXTERNAL_FAILURE_BACKOFF_MS,
+  MISSING_RPC_BACKOFF_MS,
   type ExternalQuotaRecord,
   type QuotaRpcClient,
 } from "../utils/provider-quota";
@@ -157,8 +158,9 @@ export const SOURCES_KEY = `${KV}.quotaSources`;
  * Probe the host RPC channel for the selected provider's quota snapshot.
  * Component-scope helper (needs a Solid owner for the effect + onCleanup):
  * re-probes on a provider switch and every EXTERNAL_RECORD_POLL_MS; after
- * a failed probe (no such RPC, provider offline) THAT provider backs off
- * for EXTERNAL_FAILURE_BACKOFF_MS while others keep probing. A stale
+ * a failed probe THAT provider backs off while others keep probing —
+ * EXTERNAL_FAILURE_BACKOFF_MS, or MISSING_RPC_BACKOFF_MS when the channel
+ * refuses the call (no quota RPC under the id). A stale
  * in-flight response is discarded via an epoch guard, and a provider
  * switch resets the probe immediately. The V2 gate owns the single
  * instance and passes it down through `signals`.
@@ -170,9 +172,12 @@ export function createExternalRecordTrack(
   const [record, setRecord] = createSignal<ExternalQuotaRecord | null>(null);
   let epoch = 0;
   // Per-provider backoff state: only the id that failed is skipped until
-  // its window expires, so switching providers probes immediately.
+  // its window expires, so switching providers probes immediately. A
+  // refused call (no quota RPC under the id) is definitive and skips for
+  // the slower missing window instead of the failure window.
   let failFor: string | null = null;
   let failAt = 0;
+  let failMissing = false;
   const probe = async () => {
     const id = currentProvider()?.trim().toLowerCase();
     if (!id) {
@@ -180,15 +185,19 @@ export function createExternalRecordTrack(
       setRecord(null);
       return;
     }
-    if (failFor === id && Date.now() - failAt < EXTERNAL_FAILURE_BACKOFF_MS) {
-      return;
+    if (failFor === id) {
+      const ttl = failMissing
+        ? MISSING_RPC_BACKOFF_MS
+        : EXTERNAL_FAILURE_BACKOFF_MS;
+      if (Date.now() - failAt < ttl) return;
     }
     const seq = ++epoch;
-    const rec = await fetchProviderQuota(client, id);
+    const { record: rec, missing } = await fetchProviderQuota(client, id);
     if (seq !== epoch) return; // provider switched mid-flight
     if (rec === null) {
       failFor = id;
       failAt = Date.now();
+      failMissing = missing;
     }
     setRecord(rec);
   };
@@ -727,7 +736,11 @@ export function GlmQuotaPanel(props: {
         <Show
           when={switchable()}
           fallback={
-            <Show when={!props.signals.manualSource() && showGlm() && platformName()}>
+            <Show
+              when={
+                !props.signals.manualSource() && showGlm() && platformName()
+              }
+            >
               <LabelRow
                 label={t().platform}
                 value={platformName()}
