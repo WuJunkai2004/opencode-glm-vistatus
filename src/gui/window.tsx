@@ -11,7 +11,7 @@
  *                    aligned with the TUI sidebar).
  *   - `Slot`       — the compact usage ring at the end of the session
  *                    timeline's title row (always visible, opens the panel).
- *   - `Command`    — opens or closes the panel tab from the palette.
+ *   - `Command`    — opens the panel tab from the palette.
  *   - `MenuItem`   — the + menu entry (and launcher row) that opens the tab.
  *
  * The panel tab does NOT open by itself: it stays out of the strip until the
@@ -105,7 +105,10 @@ export const setup: Plugin.Setup<typeof definition> = (ctx) => {
       enabled: !!session,
       run: () => {
         const current = ctx.sessions.current();
-        if (current) ctx.layout.toggle(key, current);
+        // Open, not toggle — same reason as the ring's handler: with the
+        // panel hidden-but-unclosed the host still reports it visible, and
+        // a toggle would close it on the first invocation.
+        if (current) ctx.layout.open(key, current, { tab: "select" });
       },
     };
   });

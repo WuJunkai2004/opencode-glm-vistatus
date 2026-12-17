@@ -12,7 +12,7 @@
  *
  * The ring is colored by the same green / orange / red tiers as the side
  * panel, the percentage sits beside it, and the tooltip names the window
- * with its exact value. Clicking toggles the side panel. The shell is the
+ * with its exact value. Clicking opens the side panel. The shell is the
  * host's `ctx.ui.Button` (ghost/small), so padding, hover, focus and
  * typography stay the app's; only the SVG arc and the inner layout are ours.
  *
@@ -40,7 +40,7 @@ interface RingWindow {
 export function QuotaRing(props: {
   /** The window's shared quota reader. */
   readonly reader: QuotaReader;
-  /** The timeline's session; clicking the ring toggles the panel there. */
+  /** The timeline's session; clicking the ring opens the panel there. */
   readonly session: MountedSession;
   /** The header has no room beside the title: show the ring without its number. */
   readonly compact: boolean;
@@ -93,15 +93,22 @@ export function QuotaRing(props: {
     return w ? `${w.title} ${formatPercentage(w.percent)}` : "";
   });
 
-  const toggle = (event: MouseEvent) => {
+  /** The ring OPENS the panel — never a blind toggle: when the panel was
+   * hidden without being closed (the shell's own region collapse), the
+   * host can still report the tab as "visible" (its layout keeps the
+   * region marked open), and a toggle would spend the first click closing
+   * an already-hidden panel — observed live as "click twice to show it".
+   * `open` shows the panel from every state; closing stays on the tab's
+   * own X button. */
+  const openPanel = (event: MouseEvent) => {
     event.stopPropagation();
-    ctx.layout.toggle(props.panelKey, props.session);
+    ctx.layout.open(props.panelKey, props.session, { tab: "select" });
   };
 
   return (
     <Show when={picked()}>
       <ctx.ui.Tooltip value={`${sourceLabel()} · ${detail()}`}>
-        <ctx.ui.Button variant="ghost" size="small" onClick={toggle}>
+        <ctx.ui.Button variant="ghost" size="small" onClick={openPanel}>
           <span class="glm-ring-body">
             <svg
               class="glm-ring-svg"
