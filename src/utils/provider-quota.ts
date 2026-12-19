@@ -154,6 +154,43 @@ export interface QuotaProbe {
 const NO_DATA: QuotaProbe = { record: null, missing: false };
 
 /**
+ * Validate one RPC `status` answer — the read half of `fetchProviderQuota`,
+ * exported so the Desktop GUI reader (which probes through a different
+ * client surface) validates against the exact same rules.
+ *
+ * Returns null for anything that is not a well-formed, non-empty snapshot;
+ * the caller renders "no data".
+ */
+export function validateSnapshot(
+  output: unknown,
+  provider: string,
+): ExternalQuotaRecord | null {
+  if (typeof output !== "object" || output === null) return null;
+  const rec = output as Record<string, unknown>;
+  if (
+    typeof rec.label !== "string" ||
+    !rec.label.trim() ||
+    rec.label.length > MAX_LABEL
+  ) {
+    return null;
+  }
+  if (
+    !Array.isArray(rec.groups) ||
+    rec.groups.length === 0 ||
+    rec.groups.length > MAX_GROUPS
+  ) {
+    return null;
+  }
+  const groups: ExternalQuotaGroup[] = [];
+  for (const g of rec.groups) {
+    const valid = validGroup(g);
+    if (!valid) return null;
+    groups.push(valid);
+  }
+  return { provider, label: rec.label, ts: Date.now(), groups };
+}
+
+/**
  * Probe the selected provider's quota RPC. The record is null for anything
  * that is not a well-formed, non-empty snapshot; `missing` marks a call
  * the channel refused (no quota RPC registered under this id).
@@ -188,30 +225,6 @@ export async function fetchProviderQuota(
     return NO_DATA;
   }
 
-  if (typeof output !== "object" || output === null) return NO_DATA;
-  const rec = output as Record<string, unknown>;
-  if (
-    typeof rec.label !== "string" ||
-    !rec.label.trim() ||
-    rec.label.length > MAX_LABEL
-  ) {
-    return NO_DATA;
-  }
-  if (
-    !Array.isArray(rec.groups) ||
-    rec.groups.length === 0 ||
-    rec.groups.length > MAX_GROUPS
-  ) {
-    return NO_DATA;
-  }
-  const groups: ExternalQuotaGroup[] = [];
-  for (const g of rec.groups) {
-    const valid = validGroup(g);
-    if (!valid) return NO_DATA;
-    groups.push(valid);
-  }
-  return {
-    record: { provider: id, label: rec.label, ts: Date.now(), groups },
-    missing: false,
-  };
+  const record = validateSnapshot(output, id);
+  return record ? { record, missing: false } : NO_DATA;
 }
