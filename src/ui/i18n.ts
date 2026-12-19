@@ -25,6 +25,10 @@ export interface Translations {
   collapsed: string;
   pinOffline: string;
   pinUnknown: string;
+  source: string;
+  autoSource: string;
+  noSourceHint: string;
+  open: string;
 }
 
 const ZH_T: Translations = {
@@ -49,6 +53,11 @@ const ZH_T: Translations = {
   collapsed: "已用",
   pinOffline: "来源未应答，插件可能未运行",
   pinUnknown: "尚未发现该来源的额度插件",
+  source: "来源",
+  autoSource: "跟随当前供应商",
+  noSourceHint:
+    "尚未取得额度数据：请确认本插件已加入 opencode.json(c) 的 server 插件列表，且 OpenCode Desktop ≥ v2.6.0",
+  open: "打开 GLM 额度面板",
 };
 
 const EN_T: Translations = {
@@ -73,6 +82,11 @@ const EN_T: Translations = {
   collapsed: "used",
   pinOffline: "Source not responding — plugin may not be running",
   pinUnknown: "No quota plugin discovered for this source yet",
+  source: "Source",
+  autoSource: "Follow selected provider",
+  noSourceHint:
+    "No quota data yet: make sure this plugin is in the server plugin list of opencode.json(c) and OpenCode Desktop is v2.6.0 or newer",
+  open: "Open GLM Quota panel",
 };
 
 export function getTranslations(langZH: boolean): Translations {
@@ -297,10 +311,14 @@ export function getSettingsTranslations(langZH: boolean): SettingsI18n {
 
 /** Initial language: `GLM_VISTATUS_LANG=zh|en` env override, else locale.
  * Lives here (not in panel.tsx) so non-Solid consumers — the `./server`
- * bundle — share the exact same rule without dragging in the renderer. */
+ * bundle and the GUI bundle — share the exact same rule without dragging in
+ * the renderer. The env is reached through `globalThis` so the GUI bundle
+ * typechecks without @types/node (no `process` in the window sandbox); the
+ * override simply never fires there and the Intl fallback decides. */
 export function detectLangZH(): boolean {
-  const debug =
-    typeof process !== "undefined" ? process.env?.GLM_VISTATUS_LANG : undefined;
+  const debug = (
+    globalThis as { process?: { env?: Record<string, string | undefined> } }
+  ).process?.env?.GLM_VISTATUS_LANG;
   if (debug) return debug === "zh";
   try {
     return Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh");
