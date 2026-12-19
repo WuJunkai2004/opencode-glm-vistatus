@@ -17,16 +17,9 @@ import * as os from "node:os";
 import { createRequire } from "node:module";
 import type { Platform } from "../api/endpoints";
 import { detectPlatform } from "../api/platforms";
+import { CANDIDATE_PROVIDER_IDS } from "./provider-ids";
 
-export const CANDIDATE_PROVIDER_IDS = [
-  "zhipuai-coding-plan",
-  "zai-coding-plan",
-  "zai",
-  "z-ai",
-  "z.ai",
-  "zhipu",
-  "zhipuai",
-] as const;
+export { CANDIDATE_PROVIDER_IDS };
 
 export interface Credentials {
   token: string;
