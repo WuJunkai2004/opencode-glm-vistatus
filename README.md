@@ -30,7 +30,7 @@
 opencode plugin add opencode-glm-vistatus
 ```
 
-也可以在 OpenCode 中按 **`Ctrl + P`** 打开命令面板，找到 **`plugin`**（Install Plugin），输入同名包名，回车即可。宿主从 npm 拉取插件并自动写入配置：本插件同时带 TUI / server / GUI 三个导出，宿主会写入 `opencode.json`（或 `opencode.jsonc`）的 server 插件列表，一条配置同时加载三端——TUI 侧边栏、额度 RPC、桌面 / Web 面板，无需手动编辑任何文件。
+也可以在 OpenCode 中按 **`Ctrl + P`** 打开命令面板，找到 **`plugin`**（Install Plugin），输入同名包名，回车即可。宿主从 npm 拉取插件并自动写入配置：本插件同时带 TUI / server / GUI 三个导出，宿主会写入 `opencode.json`（或 `opencode.jsonc`）的 server 插件列表，一条配置同时加载三端——TUI 侧边栏、额度 RPC、Desktop 面板，无需手动编辑任何文件。
 
 更新与卸载对应 `opencode plugin update` / `opencode plugin remove`。
 
@@ -161,21 +161,22 @@ MCP                     0/1,000
 ```bash
 npm install          # 安装开发依赖（运行时依赖由 OpenCode 宿主提供，发布包零依赖）
 npm run sync-version # 生成 src/_version.ts
-npm run build        # tsc 产物 + esbuild（TUI / server）+ vite（GUI）
-npm run typecheck    # tsc --noEmit
+npm run build        # 类型检查 + esbuild（TUI / server / GUI 单文件）+ 拷贝 manifest
+npm run typecheck    # tsc --noEmit（src/，不含 src/gui/）
+npm run typecheck:gui # tsc --noEmit（src/gui/，extends @opencode/plugin/gui-experimental）
 ```
 
 构建产物：
 
 - `dist/tui.js` — 双格式 TUI 插件包（`{ id, tui, setup }`)；即 `./tui` 导出目标：V1 宿主读 `tui` 字段，V2 宿主读 `setup` 字段
 - `dist/index.js` — server 插件包（`{ id, setup }`）；即 `./server` 导出目标：把 GLM 额度以 `<providerID>.quota` RPC 暴露给任何 reader（协议见下方「插件作者对接」）
-- `dist/gui-experimental.cjs` — 实验性 GUI 插件包（`{ stores, i18n, setup }`）；即 `./gui-experimental` 导出目标：桌面 / Web 客户端的额度面板与会话头部用量圆环
+- `dist/gui.js` + `plugin.toml` — Psychoscript GUI 插件（`src/gui/` 四个模块 esbuild 打包为单文件 `gui.js`，manifest 的 `entry` 指向它）；文案复用 `src/ui/i18n.ts` 共享表（与 TUI / server 同源），无需 locales 目录；即 `./gui-experimental` 导出目标：Desktop 侧边额度面板与会话头部用量圆环（需要 OpenCode Desktop ≥ v2.6.0；首次运行会请求 `server-rpc` 能力授权）
 
 ## 技术架构
 
 | 维度        | 实现                                             |
 | ----------- | ------------------------------------------------ |
-| 插件类型    | 三端插件：TUI 侧边栏 + server（quota RPC）+ GUI（桌面 / Web，实验性） |
+| 插件类型    | 三端插件：TUI 侧边栏 + server（quota RPC）+ GUI（Desktop，Psychoscript） |
 | 渲染方式    | SolidJS (@opentui/solid)                         |
 | 数据来源    | Z.AI / ZHIPU Monitor API（每平台 3 端点）        |
 | 凭证来源    | OpenCode V2 凭证数据库 / auth.json / 环境变量    |
