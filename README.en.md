@@ -30,7 +30,7 @@ English | [简体中文](./README.md)
 opencode plugin add opencode-glm-vistatus
 ```
 
-You can also press **`Ctrl + P`** in OpenCode, find **`plugin`** (Install Plugin), and enter the same package name. The host pulls the plugin from npm and writes the config automatically: this package carries TUI / server / GUI exports, so the host writes the server plugin list in `opencode.json` (or `opencode.jsonc`) — one entry loads all three parts (TUI sidebar, quota RPC, desktop / web panel), no manual file editing.
+You can also press **`Ctrl + P`** in OpenCode, find **`plugin`** (Install Plugin), and enter the same package name. The host pulls the plugin from npm and writes the config automatically: this package carries TUI / server / GUI exports, so the host writes the server plugin list in `opencode.json` (or `opencode.jsonc`) — one entry loads all three parts (TUI sidebar, quota RPC, Desktop panel), no manual file editing.
 
 Update / uninstall: `opencode plugin update` / `opencode plugin remove`.
 
@@ -161,21 +161,22 @@ Progress bar color rules:
 ```bash
 npm install          # install dev deps only (runtime deps are host-provided; the published package has zero deps)
 npm run sync-version # generates src/_version.ts
-npm run build        # tsc output + esbuild (TUI / server) + vite (GUI)
-npm run typecheck    # tsc --noEmit
+npm run build        # typecheck + esbuild (TUI / server / GUI single file) + copy manifest
+npm run typecheck    # tsc --noEmit (src/, excluding src/gui/)
+npm run typecheck:gui # tsc --noEmit (src/gui/, extends @opencode/plugin/gui-experimental)
 ```
 
 Build artifacts:
 
 - `dist/tui.js` — dual-format TUI plugin bundle (`{ id, tui, setup }`); this IS the `./tui` export target: V1 hosts read the `tui` field, V2 hosts read the `setup` field
 - `dist/index.js` — server plugin bundle (`{ id, setup }`); the `./server` export target: serves the GLM quota as a `<providerID>.quota` RPC for any reader (see "For plugin authors" below)
-- `dist/gui-experimental.cjs` — experimental GUI plugin bundle (`{ stores, i18n, setup }`); the `./gui-experimental` export target: the desktop / web quota panel and the session-header usage ring
+- `dist/gui.js` + `plugin.toml` — Psychoscript GUI plugin (the four `src/gui/` modules esbuild-bundled into a single `gui.js`, the manifest's `entry` points at it); strings come from the shared `src/ui/i18n.ts` table (same source as TUI / server), no locales directory needed; the `./gui-experimental` export target: the Desktop quota side panel and the session-header usage ring (requires OpenCode Desktop ≥ v2.6.0; the first run asks for the `server-rpc` capability)
 
 ## Architecture
 
 | Aspect           | Implementation                                                     |
 | ---------------- | ------------------------------------------------------------------ |
-| Plugin type      | three parts: TUI sidebar + server (quota RPC) + GUI (desktop / web, experimental) |
+| Plugin type      | three parts: TUI sidebar + server (quota RPC) + GUI (Desktop, Psychoscript) |
 | Rendering        | SolidJS (@opentui/solid)                                           |
 | Data source      | Z.AI / ZHIPU Monitor API (3 endpoints per platform)                |
 | Credentials      | OpenCode V2 credential DB / auth.json / environment variables      |
